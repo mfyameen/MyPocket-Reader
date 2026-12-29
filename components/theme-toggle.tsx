@@ -1,17 +1,16 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useSyncExternalStore } from "react"
 import { useTheme } from "next-themes"
 import { MoonIcon, SunIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
-export const ThemeToggle = () => {
-  const [mounted, setMounted] = useState(false)
-  const { setTheme, theme } = useTheme()
+const subscribe = () => () => {}
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
+export const ThemeToggle = () => {
+  // False while server rendering and hydrating, true afterwards
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false)
+  const { setTheme, theme } = useTheme()
 
   if (!mounted) {
     return null

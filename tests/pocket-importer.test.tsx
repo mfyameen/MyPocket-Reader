@@ -65,6 +65,35 @@ it('reports a ZIP with no usable files', async () => {
   expect(alertMock).toHaveBeenCalledWith('No CSV or JSON files found in the ZIP archive.')
 })
 
+it('only reports success for the files that were imported', async () => {
+  render(<PocketImporter />)
+  await uploadZip({ 'a.csv': CSV, 'h.json': 'not json' })
+  await waitFor(() => expect(alertMock).toHaveBeenCalledTimes(2))
+  expect(alertMock.mock.calls[0][0]).toMatch(/^Error parsing JSON file/)
+  expect(alertMock.mock.calls[1][0]).toBe('Successfully imported articles CSV from ZIP file.')
+})
+
+it('rejects a ZIP with too many files', async () => {
+  render(<PocketImporter />)
+  await uploadZip(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`${i}.txt`, ''])))
+  expect(alertMock).toHaveBeenCalledWith('This ZIP contains too many files. The maximum is 1000.')
+})
+
+it('returns to page 1 when a filter changes', async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => `Article ${i},https://example.com/${i},${i},,unread`)
+  render(<PocketImporter />)
+  await uploadZip({ 'a.csv': ['title,url,time_added,tags,status', ...rows].join('\n') })
+  await screen.findByText('Article 0')
+
+  fireEvent.keyDown(window, { key: 'ArrowRight' })
+  await screen.findByText('Article 25')
+  expect(window.location.search).toBe('?page=2')
+
+  fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'Article 1' } })
+  expect(await screen.findByText('Article 1')).toBeTruthy()
+  expect(window.location.search).toBe('')
+})
+
 it('rejects unsafe URLs and duplicates when adding an article, and accepts valid ones', async () => {
   render(<PocketImporter />)
   // The button only appears once articles and highlights have both been imported

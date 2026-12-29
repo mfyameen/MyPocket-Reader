@@ -588,6 +588,25 @@ export default function PocketImporter() {
     [parseTagsAndFavorites],
   )
 
+  // SECURITY: Single entry point for highlights JSON, shared by the JSON and ZIP imports
+  const parseHighlightsJSON = useCallback(
+    (jsonText: string): ArticleWithHighlights[] => {
+      const parsedHighlights = JSON.parse(jsonText) as ArticleWithHighlights[]
+
+      return parsedHighlights
+        .map((article) => ({
+          url: sanitizeUrl(article.url || ""),
+          title: sanitizeString(article.title || ""),
+          highlights: article.highlights.map((highlight) => ({
+            quote: sanitizeHighlight(highlight.quote || ""),
+            created_at: highlight.created_at || 0,
+          })),
+        }))
+        .filter((article) => article.url) // Filter out articles with invalid URLs
+    },
+    [sanitizeUrl, sanitizeString, sanitizeHighlight],
+  )
+
   const handleCSVUpload = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0]
@@ -621,25 +640,13 @@ export default function PocketImporter() {
     setLoading(true)
     try {
       const text = await file.text()
-      const parsedHighlights = JSON.parse(text) as ArticleWithHighlights[]
-      
-      // SECURITY: Sanitize all highlights content to prevent XSS attacks
-      const sanitizedHighlights = parsedHighlights.map(article => ({
-        url: sanitizeUrl(article.url || ''),
-        title: sanitizeString(article.title || ''),
-        highlights: article.highlights.map(highlight => ({
-          quote: sanitizeHighlight(highlight.quote || ''),
-          created_at: highlight.created_at || 0
-        }))
-      })).filter(article => article.url) // Filter out articles with invalid URLs
-      
-      setHighlightData(sanitizedHighlights)
+      setHighlightData(parseHighlightsJSON(text))
     } catch (error) {
       console.error("Error parsing JSON:", error)
     } finally {
       setLoading(false)
     }
-  }, [sanitizeUrl, sanitizeString, sanitizeHighlight])
+  }, [parseHighlightsJSON])
 
   const handleZipUpload = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -686,8 +693,7 @@ export default function PocketImporter() {
         if (jsonFile && typeof jsonFile.async === 'function') {
           try {
             const jsonText = await jsonFile.async("text")
-            const parsedHighlights = JSON.parse(jsonText) as ArticleWithHighlights[]
-            setHighlightData(parsedHighlights)
+            setHighlightData(parseHighlightsJSON(jsonText))
           } catch (error) {
             console.error("Error parsing JSON from ZIP:", error)
             alert(`Error parsing JSON file: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -710,7 +716,7 @@ export default function PocketImporter() {
         setZipLoading(false)
       }
     },
-    [parseCSV],
+    [parseCSV, parseHighlightsJSON],
   )
 
   const formatDate = (timestamp: number) => {
@@ -987,8 +993,17 @@ export default function PocketImporter() {
       return
     }
 
+    // SECURITY: Apply the same rules as imported articles (http/https only, no HTML)
+    const url = sanitizeUrl(newArticleUrl.trim())
+    if (!url) {
+      alert("Please enter a valid URL starting with http:// or https://.")
+      return
+    }
+    const title = sanitizeString(newArticleTitle.trim())
+    const tagString = sanitizeString(newArticleTags.trim())
+
     // Check if URL already exists
-    const existingArticle = articles.find((article) => article.url === newArticleUrl.trim())
+    const existingArticle = articles.find((article) => article.url === url)
     if (existingArticle) {
       alert("An article with this URL already exists.")
       return
@@ -998,17 +1013,17 @@ export default function PocketImporter() {
 
     try {
       // Parse tags
-      const { tags, isFavorite: tagBasedFavorite } = parseTagsAndFavorites(newArticleTags)
+      const { tags, isFavorite: tagBasedFavorite } = parseTagsAndFavorites(tagString)
 
       // Determine if article is favorite (either from checkbox or tags)
       const isFavorite = newArticleIsFavorite || tagBasedFavorite
 
       // Create new article
       const newArticle: Article = {
-        title: newArticleTitle.trim() || newArticleUrl.trim(),
-        url: newArticleUrl.trim(),
+        title: title || url,
+        url,
         time_added: Math.floor(Date.now() / 1000), // Current timestamp
-        tags: newArticleTags.trim(),
+        tags: tagString,
         status: "unread", // Always default to unread
         isFavorite,
         parsedTags: tags,
@@ -1018,8 +1033,8 @@ export default function PocketImporter() {
       setArticles((prevArticles) => [newArticle, ...prevArticles])
 
       // If no title was provided, try to fetch it
-      if (!newArticleTitle.trim()) {
-        fetchTitleFromUrl(newArticleUrl.trim())
+      if (!title) {
+        fetchTitleFromUrl(url)
       }
 
       // Reset form and close
@@ -1039,6 +1054,8 @@ export default function PocketImporter() {
     fetchTitleFromUrl,
     cancelAddingArticle,
     parseTagsAndFavorites,
+    sanitizeString,
+    sanitizeUrl,
   ])
 
   // Tag management functions

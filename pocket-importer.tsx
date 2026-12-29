@@ -41,8 +41,15 @@ import {
 
 import Papa from "papaparse"
 import JSZip from "jszip"
-// SECURITY: Import DOMPurify for HTML sanitization to prevent XSS attacks
-import DOMPurify from "dompurify"
+// SECURITY: HTML sanitization to prevent XSS attacks
+import {
+  parseHighlightsJSON,
+  sanitizeHighlight,
+  sanitizeString,
+  sanitizeUrl,
+  type ArticleWithHighlights,
+  type Highlight,
+} from "@/lib/sanitize"
 // Import compression utilities
 import {
   saveCompressedToLocalStorage,
@@ -60,17 +67,6 @@ interface Article {
   status: string
   isFavorite: boolean
   parsedTags: string[]
-}
-
-interface Highlight {
-  quote: string
-  created_at: number
-}
-
-interface ArticleWithHighlights {
-  url: string
-  title: string
-  highlights: Highlight[]
 }
 
 interface CachedData {
@@ -155,80 +151,6 @@ export default function PocketImporter() {
 
   // Add this after the existing state declarations (around line 85)
   const articlesListRef = useRef<HTMLDivElement>(null)
-
-  // SECURITY: HTML sanitization functions to prevent XSS attacks
-  const sanitizeString = useCallback((input: string): string => {
-    if (!input || typeof input !== 'string') return ''
-    
-    // Sanitize with very strict settings - allow no HTML tags
-    const clean = DOMPurify.sanitize(input, {
-      ALLOWED_TAGS: [], // No HTML tags allowed
-      ALLOWED_ATTR: [], // No attributes allowed
-      KEEP_CONTENT: true, // Keep text content
-      ALLOW_DATA_ATTR: false,
-      ALLOW_UNKNOWN_PROTOCOLS: false,
-      ALLOWED_URI_REGEXP: /^https?:\/\//i, // Only HTTP/HTTPS URLs
-    })
-    
-    // Log sanitization if content was modified (potential XSS attempt)
-    if (clean !== input) {
-      console.warn('🔒 SECURITY: Content sanitized, potential XSS attempt blocked:', {
-        original: input.substring(0, 100) + '...',
-        sanitized: clean.substring(0, 100) + '...',
-        timestamp: new Date().toISOString()
-      })
-    }
-    
-    return clean
-  }, [])
-
-  const sanitizeUrl = useCallback((input: string): string => {
-    if (!input || typeof input !== 'string') return ''
-    
-    // Basic URL validation and sanitization
-    try {
-      // Remove any potential script: or data: URLs and other dangerous protocols
-      const clean = DOMPurify.sanitize(input, {
-        ALLOWED_TAGS: [],
-        ALLOWED_ATTR: [],
-        KEEP_CONTENT: true,
-        ALLOWED_URI_REGEXP: /^https?:\/\//i, // Only HTTP/HTTPS
-      })
-      
-      // Additional validation - must start with http:// or https://
-      if (!clean.match(/^https?:\/\//i)) {
-        console.warn('🔒 SECURITY: Invalid URL protocol blocked:', input)
-        return '' // Return empty string for invalid URLs
-      }
-      
-      return clean
-    } catch (error) {
-      console.warn('🔒 SECURITY: URL sanitization failed:', input, error)
-      return ''
-    }
-  }, [])
-
-  const sanitizeHighlight = useCallback((input: string): string => {
-    if (!input || typeof input !== 'string') return ''
-    
-    // Sanitize highlight quotes - allow no HTML but preserve formatting
-    const clean = DOMPurify.sanitize(input, {
-      ALLOWED_TAGS: [], // No HTML tags in highlights
-      ALLOWED_ATTR: [],
-      KEEP_CONTENT: true,
-      ALLOW_DATA_ATTR: false,
-      ALLOW_UNKNOWN_PROTOCOLS: false,
-    })
-    
-    if (clean !== input) {
-      console.warn('🔒 SECURITY: Highlight content sanitized:', {
-        original: input.substring(0, 50) + '...',
-        sanitized: clean.substring(0, 50) + '...'
-      })
-    }
-    
-    return clean
-  }, [])
 
   // Cache management functions with compression support
   const saveToCache = useCallback((articlesData: Article[], highlightsData: ArticleWithHighlights[]) => {
@@ -621,25 +543,13 @@ export default function PocketImporter() {
     setLoading(true)
     try {
       const text = await file.text()
-      const parsedHighlights = JSON.parse(text) as ArticleWithHighlights[]
-      
-      // SECURITY: Sanitize all highlights content to prevent XSS attacks
-      const sanitizedHighlights = parsedHighlights.map(article => ({
-        url: sanitizeUrl(article.url || ''),
-        title: sanitizeString(article.title || ''),
-        highlights: article.highlights.map(highlight => ({
-          quote: sanitizeHighlight(highlight.quote || ''),
-          created_at: highlight.created_at || 0
-        }))
-      })).filter(article => article.url) // Filter out articles with invalid URLs
-      
-      setHighlightData(sanitizedHighlights)
+      setHighlightData(parseHighlightsJSON(text))
     } catch (error) {
       console.error("Error parsing JSON:", error)
     } finally {
       setLoading(false)
     }
-  }, [sanitizeUrl, sanitizeString, sanitizeHighlight])
+  }, [])
 
   const handleZipUpload = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -686,8 +596,7 @@ export default function PocketImporter() {
         if (jsonFile && typeof jsonFile.async === 'function') {
           try {
             const jsonText = await jsonFile.async("text")
-            const parsedHighlights = JSON.parse(jsonText) as ArticleWithHighlights[]
-            setHighlightData(parsedHighlights)
+            setHighlightData(parseHighlightsJSON(jsonText))
           } catch (error) {
             console.error("Error parsing JSON from ZIP:", error)
             alert(`Error parsing JSON file: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -894,7 +803,7 @@ export default function PocketImporter() {
       setEditingTitle(null)
       setEditTitleValue("")
     },
-    [editTitleValue, sanitizeString],
+    [editTitleValue],
   )
 
   const cancelEditingTitle = useCallback(() => {
@@ -951,7 +860,7 @@ export default function PocketImporter() {
       setAddingHighlight(null)
       setNewHighlightText("")
     },
-    [newHighlightText, articles, sanitizeHighlight],
+    [newHighlightText, articles],
   )
 
   // New function to cancel adding a highlight
@@ -987,8 +896,17 @@ export default function PocketImporter() {
       return
     }
 
+    // SECURITY: Apply the same rules as imported articles (http/https only, no HTML)
+    const url = sanitizeUrl(newArticleUrl.trim())
+    if (!url) {
+      alert("Please enter a valid URL starting with http:// or https://.")
+      return
+    }
+    const title = sanitizeString(newArticleTitle.trim())
+    const tagString = sanitizeString(newArticleTags.trim())
+
     // Check if URL already exists
-    const existingArticle = articles.find((article) => article.url === newArticleUrl.trim())
+    const existingArticle = articles.find((article) => article.url === url)
     if (existingArticle) {
       alert("An article with this URL already exists.")
       return
@@ -998,17 +916,17 @@ export default function PocketImporter() {
 
     try {
       // Parse tags
-      const { tags, isFavorite: tagBasedFavorite } = parseTagsAndFavorites(newArticleTags)
+      const { tags, isFavorite: tagBasedFavorite } = parseTagsAndFavorites(tagString)
 
       // Determine if article is favorite (either from checkbox or tags)
       const isFavorite = newArticleIsFavorite || tagBasedFavorite
 
       // Create new article
       const newArticle: Article = {
-        title: newArticleTitle.trim() || newArticleUrl.trim(),
-        url: newArticleUrl.trim(),
+        title: title || url,
+        url,
         time_added: Math.floor(Date.now() / 1000), // Current timestamp
-        tags: newArticleTags.trim(),
+        tags: tagString,
         status: "unread", // Always default to unread
         isFavorite,
         parsedTags: tags,
@@ -1018,8 +936,8 @@ export default function PocketImporter() {
       setArticles((prevArticles) => [newArticle, ...prevArticles])
 
       // If no title was provided, try to fetch it
-      if (!newArticleTitle.trim()) {
-        fetchTitleFromUrl(newArticleUrl.trim())
+      if (!title) {
+        fetchTitleFromUrl(url)
       }
 
       // Reset form and close

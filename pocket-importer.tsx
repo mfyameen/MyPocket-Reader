@@ -1134,17 +1134,18 @@ export default function PocketImporter() {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [currentPage, totalPages, scrollToArticlesList])
 
-  // Sync pagination with URL
+  // Restore the page from the URL once, when articles first load. Doing it again
+  // later would undo the reset to page 1 when a filter changes.
+  const hasRestoredPage = useRef(false)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const pageParam = params.get("page")
-    if (pageParam) {
-      const page = Number.parseInt(pageParam)
-      if (page >= 1 && page <= totalPages) {
-        // The URL is an external source that can only be read after mount
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setCurrentPage(page)
-      }
+    if (totalPages === 0 || hasRestoredPage.current) return
+    hasRestoredPage.current = true
+
+    const page = Number.parseInt(new URLSearchParams(window.location.search).get("page") ?? "")
+    if (page >= 1 && page <= totalPages) {
+      // The URL is an external source that can only be read after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCurrentPage(page)
     }
   }, [totalPages])
 

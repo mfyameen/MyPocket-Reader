@@ -19,6 +19,7 @@ const alertMock = vi.fn()
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  window.history.replaceState({}, '', '/')
   alertMock.mockReset()
   vi.stubGlobal('alert', alertMock)
   Element.prototype.scrollIntoView = vi.fn()
@@ -80,7 +81,7 @@ it('rejects a ZIP with too many files', async () => {
 })
 
 it('returns to page 1 when a filter changes', async () => {
-  const rows = Array.from({ length: 60 }, (_, i) => `Article ${i},https://example.com/${i},${i},,unread`)
+  const rows = Array.from({ length: 200 }, (_, i) => `Article ${i},https://example.com/${i},${i},,unread`)
   render(<PocketImporter />)
   await uploadZip({ 'a.csv': ['title,url,time_added,tags,status', ...rows].join('\n') })
   await screen.findByText('Article 0')
@@ -92,6 +93,7 @@ it('returns to page 1 when a filter changes', async () => {
   fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'Article 1' } })
   expect(await screen.findByText('Article 1')).toBeTruthy()
   expect(window.location.search).toBe('')
+  expect(screen.queryByText('Article 125')).toBeNull()
 })
 
 it('rejects unsafe URLs and duplicates when adding an article, and accepts valid ones', async () => {
@@ -112,6 +114,19 @@ it('rejects unsafe URLs and duplicates when adding an article, and accepts valid
   submit('https://example.com/new')
   await waitFor(() => expect(stored().articles).toHaveLength(3))
   expect(stored().articles[0]).toMatchObject({ url: 'https://example.com/new', status: 'unread' })
+})
+
+it('restores the page from the URL on load', async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => `Article ${i},https://example.com/${i},${i},,unread`)
+  const first = render(<PocketImporter />)
+  await uploadZip({ 'a.csv': ['title,url,time_added,tags,status', ...rows].join('\n') })
+  await waitFor(() => expect(stored()?.articles).toHaveLength(60))
+  first.unmount()
+
+  window.history.replaceState({}, '', '/?page=2')
+  render(<PocketImporter />)
+  expect(await screen.findByText('Article 25')).toBeTruthy()
+  expect(window.location.search).toBe('?page=2')
 })
 
 it('restores saved articles on load', async () => {

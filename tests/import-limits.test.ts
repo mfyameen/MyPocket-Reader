@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { assertFileSize, ImportLimitError, readZipEntryText } from '@/lib/import-limits'
+import { assertFileSize, assertLibrarySize, ImportLimitError, MAX_ARTICLES, readZipEntryText } from '@/lib/import-limits'
 
 async function zipEntry(content: string) {
   const zip = new JSZip()
@@ -16,6 +16,12 @@ describe('assertFileSize', () => {
     expect(() => assertFileSize(file, 5)).not.toThrow()
     expect(() => assertFileSize(file, 4)).toThrow(ImportLimitError)
   })
+})
+
+it('limits the number of articles', () => {
+  const articles = Array(MAX_ARTICLES + 1).fill(null)
+  expect(() => assertLibrarySize({ articles, highlightData: [] })).toThrow('The maximum is 50,000')
+  expect(() => assertLibrarySize({ articles: articles.slice(1), highlightData: [] })).not.toThrow()
 })
 
 describe('readZipEntryText', () => {

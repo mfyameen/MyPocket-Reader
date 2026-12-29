@@ -6,26 +6,37 @@ Try MyPocket Reader now https://mypocketreader.vercel.app/
 
 ## Features
 
-- **Import Your Data**: Upload your Pocket CSV exports (articles) and JSON exports (highlights)
-- **Comprehensive Statistics**: View counts of total articles, read/unread status, favorites, and highlights
-- **Powerful Filtering**:
-  - Search by title or URL
-  - Filter by tags with an intuitive tag selection interface
-  - Show only favorites or articles with highlights
-- **Dual Views**:
-  - Articles view with metadata, tags, and associated highlights
-  - Dedicated highlights view organized by article
-- **Responsive Design**: Works seamlessly on desktop and mobile devices
+- **Import your data**: Upload your Pocket export ZIP, or CSV (articles) and JSON (highlights) files individually. Exports split into several files are supported, and you can merge an import into your existing library or replace it.
+- **Manage your library**: Add and delete articles, mark them read or favorite, edit titles, and add or delete highlights
+- **Search and filter**: Search titles, URLs and highlights, and filter by tag, read status, favorites or highlights
+- **Statistics**: Totals for articles, read status, favorites and highlights
+- **Export**: Download everything as a ZIP that can be imported again
+- **Private**: Your library is stored in your browser and never uploaded. Browsers limit this storage to about 5MB (compressed), so export a backup regularly.
 
 ## Installation
 
 ### Option 1: Using the Vercel Deploy Button
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyourusername%2Fmypocket-reader)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmfyameen%2FMyPocket-Reader)
 
 ### Option 2: Manual Installation
 
 1. Clone the repository:
-   \`\`\`bash
-   git clone https://github.com/yourusername/mypocket-reader.git
-   cd mypocket-reader
+   ```bash
+   git clone https://github.com/mfyameen/MyPocket-Reader.git
+   cd MyPocket-Reader
+   ```
+2. Install the dependencies and start the app:
+   ```bash
+   npm install
+   npm run dev
+   ```
+3. Open http://localhost:3000
+
+## Development
+
+```bash
+npm test        # Unit tests
+npm run lint    # ESLint
+npm run build   # Production build
+```

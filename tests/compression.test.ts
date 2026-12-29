@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   compressData,
   decompressData,
-  getCompressionStats,
   loadCompressedFromLocalStorage,
-  migrateToCompressed,
   saveCompressedToLocalStorage,
 } from '@/lib/compression'
 
@@ -31,16 +29,12 @@ describe('compression', () => {
 
   it('returns null when nothing is stored', () => {
     expect(loadCompressedFromLocalStorage(KEY)).toEqual({ data: null, metadata: null })
-    expect(getCompressionStats(KEY)).toBeNull()
-    expect(migrateToCompressed(KEY)).toBe(false)
   })
 
-  it('migrates legacy uncompressed data without losing anything', () => {
+  it('reads the old uncompressed format', () => {
     localStorage.setItem(KEY, JSON.stringify(data))
-    expect(loadCompressedFromLocalStorage(KEY).metadata?.version).toBe('legacy')
-    expect(migrateToCompressed(KEY)).toBe(true)
-    const migrated = loadCompressedFromLocalStorage(KEY)
-    expect(migrated.metadata?.version).toBe('v1')
-    expect(migrated.data).toEqual(data)
+    const loaded = loadCompressedFromLocalStorage(KEY)
+    expect(loaded.metadata?.version).toBe('legacy')
+    expect(loaded.data).toEqual(data)
   })
 })

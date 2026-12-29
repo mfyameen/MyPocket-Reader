@@ -105,14 +105,6 @@ export function saveCompressedToLocalStorage(
     
     localStorage.setItem(key, JSON.stringify(compressedPayload));
     
-    console.log('💾 Data saved with compression:', {
-      key,
-      originalSize: formatBytes(metadata.originalSize),
-      compressedSize: formatBytes(metadata.compressedSize),
-      savings: formatBytes(metadata.originalSize - metadata.compressedSize),
-      compressionRatio: metadata.compressionRatio.toFixed(1) + '%'
-    });
-    
     return metadata;
   } else {
     // Save uncompressed data
@@ -125,11 +117,6 @@ export function saveCompressedToLocalStorage(
       compressedSize: new Blob([jsonString]).size,
       compressionRatio: 0
     };
-    
-    console.log('💾 Data saved without compression:', {
-      key,
-      size: formatBytes(metadata.originalSize)
-    });
     
     return metadata;
   }
@@ -158,19 +145,9 @@ export function loadCompressedFromLocalStorage(key: string): {
         const decompressedString = decompressData(parsed.data);
         const data = JSON.parse(decompressedString);
         
-        console.log('📂 Loaded compressed data:', {
-          key,
-          version: parsed.version,
-          originalSize: formatBytes(parsed.metadata.originalSize),
-          compressedSize: formatBytes(parsed.metadata.compressedSize),
-          savings: formatBytes(parsed.metadata.originalSize - parsed.metadata.compressedSize),
-          compressionRatio: parsed.metadata.compressionRatio.toFixed(1) + '%'
-        });
-        
         return { data, metadata: parsed.metadata };
       } else {
         // Legacy uncompressed data
-        console.log('📂 Loaded legacy uncompressed data:', { key });
         
         const metadata: CompressionMetadata = {
           version: 'legacy',
@@ -199,67 +176,6 @@ export function loadCompressedFromLocalStorage(key: string): {
   } catch (error) {
     console.error('📂 Failed to load data from localStorage:', error);
     return { data: null, metadata: null };
-  }
-}
-
-/**
- * Gets compression statistics for stored data without loading the full dataset
- */
-export function getCompressionStats(key: string): CompressionMetadata | null {
-  try {
-    const storedData = localStorage.getItem(key);
-    if (!storedData) return null;
-    
-    const parsed = JSON.parse(storedData);
-    
-    if (parsed.compressed && parsed.metadata) {
-      return parsed.metadata;
-    } else {
-      // Legacy uncompressed data
-      return {
-        version: 'legacy',
-        timestamp: Date.now(),
-        originalSize: new Blob([storedData]).size,
-        compressedSize: new Blob([storedData]).size,
-        compressionRatio: 0
-      };
-    }
-  } catch (error) {
-    console.error('📊 Failed to get compression stats:', error);
-    return null;
-  }
-}
-
-/**
- * Migrates legacy uncompressed data to compressed format
- */
-export function migrateToCompressed(key: string): boolean {
-  try {
-    const { data, metadata } = loadCompressedFromLocalStorage(key);
-    
-    if (!data || !metadata) return false;
-    
-    // If already compressed, no migration needed
-    if (metadata.version !== 'legacy' && metadata.version !== 'legacy-raw') {
-      return true;
-    }
-    
-    // Migrate to compressed format
-    console.log('🔄 Migrating data to compressed format:', key);
-    const newMetadata = saveCompressedToLocalStorage(key, data, true);
-    
-    console.log('✅ Migration completed:', {
-      key,
-      oldSize: formatBytes(metadata.originalSize),
-      newSize: formatBytes(newMetadata.compressedSize),
-      savings: formatBytes(metadata.originalSize - newMetadata.compressedSize),
-      compressionRatio: newMetadata.compressionRatio.toFixed(1) + '%'
-    });
-    
-    return true;
-  } catch (error) {
-    console.error('🔄 Migration failed:', error);
-    return false;
   }
 }
 

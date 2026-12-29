@@ -1,15 +1,5 @@
 import DOMPurify from "dompurify"
-
-export interface Highlight {
-  quote: string
-  created_at: number
-}
-
-export interface ArticleWithHighlights {
-  url: string
-  title: string
-  highlights: Highlight[]
-}
+import type { ArticleWithHighlights } from "@/lib/types"
 
 // Removes HTML tags and returns plain text. DOMPurify normally returns HTML, which
 // would turn a plain "a < b & c" into "a &lt; b &amp; c", so read the text back instead.
@@ -85,6 +75,9 @@ export function sanitizeHighlight(input: string): string {
 // SECURITY: Single entry point for highlights JSON, shared by the JSON and ZIP imports
 export function parseHighlightsJSON(jsonText: string): ArticleWithHighlights[] {
   const parsedHighlights = JSON.parse(jsonText) as ArticleWithHighlights[]
+  if (!Array.isArray(parsedHighlights) || !parsedHighlights.every((article) => Array.isArray(article?.highlights))) {
+    throw new Error("This doesn't look like a Pocket highlights file.")
+  }
 
   return parsedHighlights
     .map((article) => ({

@@ -1,8 +1,12 @@
 import type JSZip from "jszip"
+import type { Library } from "@/lib/types"
 
 // SECURITY: Import limits, so a huge file or ZIP bomb can't exhaust browser memory
 export const MAX_IMPORT_SIZE = 50 * 1024 * 1024 // 50MB, matches the storage limit
 export const MAX_ZIP_ENTRIES = 1000
+
+export const MAX_ARTICLES = 50000
+export const MAX_HIGHLIGHTS = 100000
 
 export class ImportLimitError extends Error {}
 
@@ -11,6 +15,20 @@ const tooLarge = (name: string, limit: number) =>
 
 export function assertFileSize(file: File, limit: number = MAX_IMPORT_SIZE): void {
   if (file.size > limit) throw tooLarge(file.name, limit)
+}
+
+export function assertLibrarySize({ articles, highlightData }: Library): void {
+  if (articles.length > MAX_ARTICLES) {
+    throw new ImportLimitError(
+      `That would be ${articles.length.toLocaleString()} articles. The maximum is ${MAX_ARTICLES.toLocaleString()}.`,
+    )
+  }
+  const highlights = highlightData.reduce((sum, item) => sum + item.highlights.length, 0)
+  if (highlights > MAX_HIGHLIGHTS) {
+    throw new ImportLimitError(
+      `That would be ${highlights.toLocaleString()} highlights. The maximum is ${MAX_HIGHLIGHTS.toLocaleString()}.`,
+    )
+  }
 }
 
 // Documented JSZip API that is missing from its type definitions

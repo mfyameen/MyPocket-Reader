@@ -213,7 +213,7 @@ const nextConfig = {
 ## 🔧 MEDIUM-TERM IMPROVEMENTS (Next Phase)
 
 ### 5. Add Content Security Policy 🔶 MEDIUM
-- **Status:** ⏸️ Pending Immediate Actions
+- **Status:** ✅ COMPLETED (2026-12-29) - Enforced in `next.config.mjs`, with related security headers
 - **Priority:** P2 - MEDIUM
 - **Issue:** No CSP headers to prevent XSS and data exfiltration
 - **Risk:** XSS attacks, unauthorized external requests
@@ -249,7 +249,7 @@ headers: [
 ---
 
 ### 6. Implement File Validation 🔶 MEDIUM
-- **Status:** ⏸️ Pending Immediate Actions
+- **Status:** ✅ COMPLETED (2026-12-29) - 50MB per file and 1,000 ZIP entries, enforced while decompressing (`lib/import-limits.ts`)
 - **Priority:** P2 - MEDIUM
 - **Issue:** Inadequate file upload validation
 - **Risk:** Malicious file processing, DoS through large files
@@ -285,7 +285,7 @@ const validateFile = (file: File) => {
 ---
 
 ### 7. Add URL Validation and Sanitization 🟡 MEDIUM
-- **Status:** ⏸️ Pending Immediate Actions  
+- **Status:** ✅ COMPLETED (2026-12-29) - http/https only, on import and manual add (`lib/sanitize.ts`)
 - **Priority:** P2 - MEDIUM
 - **Issue:** No validation of user-entered URLs
 - **Risk:** Open redirect, phishing, data URI attacks
@@ -369,9 +369,9 @@ const decryptData = (encryptedData: string, password: string): string => {
 
 ### Overall Status
 - **Total Items:** 8
-- **Completed:** 4/8 (50%)
+- **Completed:** 7/8 (88%)
 - **In Progress:** 0/8 (0%)
-- **Not Started:** 4/8 (50%)
+- **Not Started:** 1/8 (12%)
 
 ### Phase 1: Immediate Actions (P0-P1) - ✅ COMPLETED!
 - **Items:** 4

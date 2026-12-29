@@ -50,8 +50,10 @@ import {
   type ArticleWithHighlights,
   type Highlight,
 } from "@/lib/sanitize"
+import { assertFileSize, ImportLimitError, MAX_ZIP_ENTRIES, readZipEntryText } from "@/lib/import-limits"
 // Import compression utilities
 import {
+  formatBytes,
   saveCompressedToLocalStorage,
   loadCompressedFromLocalStorage,
   getCompressionStats,
@@ -302,10 +304,16 @@ export default function PocketImporter() {
         if (metadata && (metadata.version === 'legacy' || metadata.version === 'legacy-raw') && useCompression) {
           console.log("🔄 Auto-migrating legacy data to compressed format...")
           setTimeout(() => {
-            const migrated = migrateToCompressed(CACHE_KEY)
+            const migrated = migrateToCompressed(CACHE_KEY) ? getCompressionStats(CACHE_KEY) : null
             if (migrated) {
-              // Reload to get updated compression metadata
-              loadFromCache()
+              setCompressionMetadata(migrated)
+              setCacheInfo({
+                timestamp: cachedData.timestamp,
+                size: formatBytes(migrated.compressedSize),
+                originalSize: formatBytes(migrated.originalSize),
+                compressedSize: formatBytes(migrated.compressedSize),
+                compressionRatio: migrated.compressionRatio,
+              })
             }
           }, 1000) // Small delay to avoid blocking the UI
         }
@@ -380,9 +388,11 @@ export default function PocketImporter() {
 
       // Create ZIP file
       const zip = new JSZip()
-      zip.file("articles.csv", csvContent)
+      // Encode first: JSZip corrupts emoji that fall on a chunk boundary in long strings
+      const encoder = new TextEncoder()
+      zip.file("articles.csv", encoder.encode(csvContent))
       if (highlightData.length > 0) {
-        zip.file("highlights.json", jsonContent)
+        zip.file("highlights.json", encoder.encode(jsonContent))
       }
 
       // Generate and download ZIP
@@ -401,14 +411,6 @@ export default function PocketImporter() {
     }
   }, [articles, highlightData])
 
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 Bytes"
-    const k = 1024
-    const sizes = ["Bytes", "KB", "MB", "GB"]
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i]
-  }
-
   const formatCacheDate = (timestamp: number) => {
     return new Date(timestamp).toLocaleString("en-US", {
       year: "numeric",
@@ -421,8 +423,9 @@ export default function PocketImporter() {
 
   // Load cached data on component mount
   useEffect(() => {
-    setIsLoadingFromCache(true)
-    const hasCache = loadFromCache()
+    // localStorage is only readable after mount, so this state can't be set during render
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadFromCache()
     setIsLoadingFromCache(false)
   }, [loadFromCache])
 
@@ -517,6 +520,7 @@ export default function PocketImporter() {
 
       setLoading(true)
       try {
+        assertFileSize(file)
         const text = await file.text()
         const parsedArticles = parseCSV(text)
 
@@ -542,10 +546,12 @@ export default function PocketImporter() {
 
     setLoading(true)
     try {
+      assertFileSize(file)
       const text = await file.text()
       setHighlightData(parseHighlightsJSON(text))
     } catch (error) {
       console.error("Error parsing JSON:", error)
+      alert(`Error parsing JSON: ${error instanceof Error ? error.message : "Unknown error"}`)
     } finally {
       setLoading(false)
     }
@@ -558,6 +564,7 @@ export default function PocketImporter() {
 
       setZipLoading(true)
       try {
+        assertFileSize(file)
         const zip = new JSZip()
         const zipContent = await zip.loadAsync(file)
 
@@ -565,11 +572,14 @@ export default function PocketImporter() {
         let jsonFile: JSZip.JSZipObject | null = null
 
         // Look for CSV and JSON files
-        for (const filename of Object.keys(zipContent.files)) {
-          const file = zipContent.files[filename]
-          if (file && !file.dir) {
+        const entries = Object.values(zipContent.files)
+        if (entries.length > MAX_ZIP_ENTRIES) {
+          throw new ImportLimitError(`This ZIP contains too many files. The maximum is ${MAX_ZIP_ENTRIES}.`)
+        }
+        for (const file of entries) {
+          if (!file.dir) {
             // Skip directories
-            const lowerName = filename.toLowerCase()
+            const lowerName = file.name.toLowerCase()
             if (lowerName.endsWith(".csv") && !csvFile) {
               csvFile = file
             } else if (lowerName.endsWith(".json") && !jsonFile) {
@@ -578,14 +588,17 @@ export default function PocketImporter() {
           }
         }
 
+        const messages: string[] = []
+
         // Process CSV file if found
         if (csvFile && typeof csvFile.async === 'function') {
           try {
-            const csvText = await csvFile.async("text")
+            const csvText = await readZipEntryText(csvFile)
             const parsedArticles = parseCSV(csvText)
             if (parsedArticles.length > 0) {
               setArticles(parsedArticles)
             }
+            messages.push("articles CSV")
           } catch (error) {
             console.error("Error parsing CSV from ZIP:", error)
             alert(`Error parsing CSV file: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -595,8 +608,9 @@ export default function PocketImporter() {
         // Process JSON file if found
         if (jsonFile && typeof jsonFile.async === 'function') {
           try {
-            const jsonText = await jsonFile.async("text")
+            const jsonText = await readZipEntryText(jsonFile)
             setHighlightData(parseHighlightsJSON(jsonText))
+            messages.push("highlights JSON")
           } catch (error) {
             console.error("Error parsing JSON from ZIP:", error)
             alert(`Error parsing JSON file: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -606,15 +620,16 @@ export default function PocketImporter() {
         // Show results
         if (!csvFile && !jsonFile) {
           alert("No CSV or JSON files found in the ZIP archive.")
-        } else {
-          const messages = []
-          if (csvFile) messages.push("articles CSV")
-          if (jsonFile) messages.push("highlights JSON")
+        } else if (messages.length > 0) {
           alert(`Successfully imported ${messages.join(" and ")} from ZIP file.`)
         }
       } catch (error) {
         console.error("Error processing ZIP file:", error)
-        alert("Error processing ZIP file. Please make sure it's a valid ZIP archive.")
+        alert(
+          error instanceof ImportLimitError
+            ? error.message
+            : "Error processing ZIP file. Please make sure it's a valid ZIP archive.",
+        )
       } finally {
         setZipLoading(false)
       }
@@ -639,9 +654,10 @@ export default function PocketImporter() {
   }, [articles])
 
   // Move this function definition up, right after the allUniqueTags useMemo
-  const getHighlightsForArticle = (url: string) => {
-    return highlightData.find((item) => item.url === url)?.highlights || []
-  }
+  const getHighlightsForArticle = useCallback(
+    (url: string) => highlightData.find((item) => item.url === url)?.highlights || [],
+    [highlightData],
+  )
 
   // SECURITY: Title fetching temporarily disabled
   // Previous implementation sent user URLs to external service (privacy/security risk)
@@ -713,7 +729,7 @@ export default function PocketImporter() {
     showReadOnly,
     showUnreadOnly,
     selectedTags,
-    highlightData,
+    getHighlightsForArticle,
   ])
 
   // Then the filteredArticles useMemo can safely use getHighlightsForArticle
@@ -768,7 +784,7 @@ export default function PocketImporter() {
     showHighlightsOnly,
     showReadOnly,
     showUnreadOnly,
-    highlightData,
+    getHighlightsForArticle,
     sortBy,
   ])
 
@@ -1006,6 +1022,7 @@ export default function PocketImporter() {
   const handleTagInputKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const suggestions = getFilteredTagSuggestions()
+      const selectedSuggestion = selectedTagIndex >= 0 ? suggestions.at(selectedTagIndex) : undefined
 
       if (e.key === "ArrowDown") {
         e.preventDefault()
@@ -1014,9 +1031,9 @@ export default function PocketImporter() {
       } else if (e.key === "ArrowUp") {
         e.preventDefault()
         setSelectedTagIndex((prev) => Math.max(prev - 1, -1))
-      } else if (e.key === "Enter" && selectedTagIndex >= 0 && suggestions[selectedTagIndex]) {
+      } else if (e.key === "Enter" && selectedSuggestion) {
         e.preventDefault()
-        addTagFromSuggestion(suggestions[selectedTagIndex])
+        addTagFromSuggestion(selectedSuggestion)
       } else if (e.key === "Enter" && tagInputValue.trim()) {
         e.preventDefault()
         addTagFromSuggestion(tagInputValue.trim())
@@ -1057,9 +1074,7 @@ export default function PocketImporter() {
   const paginatedArticles = filteredArticles.slice(startIndex, endIndex)
 
   // Reset to first page when filters change
-  useMemo(() => {
-    setCurrentPage(1)
-  }, [
+  const filterKey = JSON.stringify([
     searchTerm,
     selectedTags,
     showFavoritesOnly,
@@ -1069,10 +1084,17 @@ export default function PocketImporter() {
     itemsPerPage,
     sortBy,
   ])
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey)
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey)
+    setCurrentPage(1)
+  }
 
   // Hide upload section when both files are uploaded
   useEffect(() => {
     if (articles.length > 0 && highlightData.length > 0) {
+      // Runs once per import; the user can still reopen the section afterwards
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowUploadSection(false)
     }
   }, [articles.length, highlightData.length])
@@ -1119,6 +1141,8 @@ export default function PocketImporter() {
     if (pageParam) {
       const page = Number.parseInt(pageParam)
       if (page >= 1 && page <= totalPages) {
+        // The URL is an external source that can only be read after mount
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setCurrentPage(page)
       }
     }
@@ -1348,7 +1372,7 @@ export default function PocketImporter() {
                     Import from ZIP File
                   </CardTitle>
                   <CardDescription className="text-sm">
-                    Upload a ZIP file containing your Pocket export files (CSV + JSON). We'll automatically detect and
+                    Upload a ZIP file containing your Pocket export files (CSV + JSON). We&apos;ll automatically detect and
                     import both files for you.
                   </CardDescription>
                 </CardHeader>
@@ -2053,9 +2077,11 @@ export default function PocketImporter() {
                                   rel="noopener noreferrer"
                                   title="Open on Wayback Machine"
                                 >
-                                  <img
+                                  <Image
                                     src={theme === "dark" ? "/internet-archive-inverted.png" : "/internet-archive.svg"}
                                     alt="Wayback Machine"
+                                    width={12}
+                                    height={12}
                                     className="h-3 w-3"
                                   />
                                 </a>
@@ -2132,7 +2158,7 @@ export default function PocketImporter() {
                                   key={hIndex}
                                   className="bg-muted/30 p-3 rounded text-xs border-l-2 border-primary/30"
                                 >
-                                  <p className="italic mb-2 leading-relaxed break-words">"{highlight.quote}"</p>
+                                  <p className="italic mb-2 leading-relaxed break-words">&quot;{highlight.quote}&quot;</p>
                                   <p className="text-muted-foreground text-xs">{formatDate(highlight.created_at)}</p>
                                 </div>
                               ))}
